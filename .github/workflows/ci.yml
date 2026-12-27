@@ -31,13 +31,11 @@ jobs:
           # ubuntu-latest is Ubuntu 26.04, which has no Python 3.9 build.
           - os: ubuntu-latest
             python-version: "3.9"
-          # macos-latest is arm64, and the only arm64 builds of 3.9 / 3.10 in the
-          # setup-python manifest date from 2022. They are not exercised here;
-          # 3.9 and 3.10 stay covered on Linux and Windows.
+          # macOS 3.9 stays out: the only arm64 build in the setup-python
+          # manifest dates from 2022 and is unverified here. 3.9 is covered on
+          # Linux and Windows.
           - os: macos-latest
             python-version: "3.9"
-          - os: macos-latest
-            python-version: "3.10"
         include:
           - os: ubuntu-24.04
             python-version: "3.9"
