@@ -23,6 +23,7 @@ from conftest import (
     npm_packument,
     pypi_json,
 )
+from depcheckup import parsers as parsers_module
 from depcheckup.checks import Thresholds, evaluate, exit_code
 from depcheckup.checkup import run_checkup
 from depcheckup.models import LEVEL_DANGER, LEVEL_SKIPPED, LEVEL_UNKNOWN, Requirement
@@ -191,6 +192,20 @@ def test_unreadable_dependency_file_becomes_a_note_not_a_crash(tmp_path):
 
     assert checkup.exit_code == 0
     assert any("package.json" in note for note in checkup.notes)
+
+
+def test_pyproject_without_tomllib_becomes_a_note_not_a_crash(tmp_path, monkeypatch):
+    """Python 3.9 / 3.10: no tomllib, so nothing in pyproject.toml is checked."""
+    monkeypatch.setattr(parsers_module, "tomllib", None)
+    (tmp_path / "pyproject.toml").write_text('[project]\ndependencies = ["requests"]\n')
+
+    checkup = run_checkup(
+        tmp_path, registries={}, thresholds=THRESHOLDS, now=NOW, include_installed=False
+    )
+
+    assert checkup.exit_code == 0
+    assert checkup.findings == []
+    assert any("pyproject.toml" in note for note in checkup.notes)
 
 
 def test_project_without_dependency_files_is_reported_not_crashed(tmp_path):

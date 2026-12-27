@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import sys
 
 import pytest
 
+from depcheckup import parsers as parsers_module
 from depcheckup.parsers import (
     SourceError,
     direct_url_reason,
@@ -17,6 +19,9 @@ from depcheckup.parsers import (
     parse_requirements_txt,
     scan_node_modules,
 )
+
+# tomllib is part of the standard library from Python 3.11 onwards.
+TOMLLIB_AVAILABLE = sys.version_info >= (3, 11)
 
 
 def names(parsed):
@@ -259,6 +264,7 @@ ruff = "^0.6"
 """
 
 
+@pytest.mark.skipif(not TOMLLIB_AVAILABLE, reason="tomllib ships with Python 3.11+")
 def test_pyproject_reads_pep621_and_poetry_sections(tmp_path):
     path = tmp_path / "pyproject.toml"
     path.write_text(PYPROJECT)
@@ -272,12 +278,27 @@ def test_pyproject_reads_pep621_and_poetry_sections(tmp_path):
     assert unresolved == {"local-thing", "git-thing"}
 
 
+@pytest.mark.skipif(not TOMLLIB_AVAILABLE, reason="tomllib ships with Python 3.11+")
 def test_pyproject_invalid_toml_raises_source_error(tmp_path):
     path = tmp_path / "pyproject.toml"
     path.write_text("[project\nname = ")
 
     with pytest.raises(SourceError):
         parse_pyproject(path)
+
+
+def test_pyproject_without_tomllib_is_reported_as_not_checked(tmp_path, monkeypatch):
+    """Python 3.9 and 3.10 have no tomllib: the file is skipped, never guessed at."""
+    monkeypatch.setattr(parsers_module, "tomllib", None)
+    path = tmp_path / "pyproject.toml"
+    path.write_text(PYPROJECT)
+
+    with pytest.raises(SourceError) as excinfo:
+        parse_pyproject(path)
+
+    message = str(excinfo.value)
+    assert "not checked" in message
+    assert "3.11" in message
 
 
 # --- installed environment ---------------------------------------------------

@@ -12,8 +12,8 @@ explains what it found.
 
 - Zero runtime dependencies (Python standard library only)
 - npm and PyPI
-- Reads `package.json`, `node_modules`, `requirements.txt`, `pyproject.toml`, and the
-  installed Python environment
+- Reads `package.json`, `node_modules`, `requirements.txt`, `pyproject.toml` (Python 3.11+,
+  where `tomllib` is in the standard library), and the installed Python environment
 - Fails open: anything it cannot verify is reported as *could not check*, never as dangerous
 - Sends nothing but package names to the registries — no code, no paths, no telemetry
 
@@ -123,6 +123,8 @@ A checkup that cries wolf gets uninstalled. So:
   download check is simply reported as unchecked.
 - Packages installed from a local directory, a URL or a git repository (PEP 610 metadata) are
   **skipped**, not reported as missing from PyPI.
+- On Python 3.9 and 3.10 there is no `tomllib`, so `pyproject.toml` is reported as **not
+  checked** instead of being parsed. Every other source works on those versions.
 - If you use a private registry, depcheckup asks it (`npm_config_registry`, `PIP_INDEX_URL`,
   `UV_INDEX_URL`), and every verdict names the source it used.
 
@@ -151,7 +153,7 @@ depcheckup --no-installed
 
 ```bash
 pip install -e ".[dev]"
-pytest            # 136 offline tests, no network access
+pytest            # 138 offline tests, no network access
 ruff check .
 ```
 

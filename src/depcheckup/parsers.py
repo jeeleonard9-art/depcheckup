@@ -15,6 +15,11 @@ from typing import Any, List, Optional, Tuple
 
 from depcheckup.models import ECOSYSTEM_NPM, ECOSYSTEM_PYPI, Requirement
 
+try:  # Python 3.11+
+    import tomllib
+except ImportError:  # pragma: no cover - Python 3.9 / 3.10
+    tomllib = None  # type: ignore[assignment]
+
 
 class SourceError(Exception):
     """A dependency file exists but could not be read."""
@@ -333,10 +338,11 @@ def _add_poetry_dependencies(parsed: ParsedSource, mapping: Any) -> None:
 def parse_pyproject(path: Any) -> ParsedSource:
     path = Path(path)
     label = "pyproject.toml"
-    try:
-        import tomllib
-    except ImportError as exc:  # Python 3.9 / 3.10
-        raise SourceError("reading pyproject.toml needs Python 3.11 or newer") from exc
+    if tomllib is None:  # Python 3.9 / 3.10
+        raise SourceError(
+            "this interpreter has no tomllib, which needs Python 3.11 or newer, "
+            "so its dependencies were not checked"
+        )
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
