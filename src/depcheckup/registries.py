@@ -28,7 +28,7 @@ DEFAULT_PYPI_BASE = "https://pypi.org"
 DEFAULT_PYPI_STATS = "https://pypistats.org/api/packages"
 DEFAULT_TIMEOUT = 10.0
 
-USER_AGENT = f"depcheckup/{__version__} (+https://github.com/depcheckup/depcheckup)"
+USER_AGENT = f"depcheckup/{__version__}"
 
 
 @dataclass(frozen=True)

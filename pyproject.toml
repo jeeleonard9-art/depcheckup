@@ -33,11 +33,6 @@ dev = ["pytest>=7", "ruff>=0.6"]
 [project.scripts]
 depcheckup = "depcheckup.cli:main"
 
-[project.urls]
-Homepage = "https://github.com/depcheckup/depcheckup"
-Source = "https://github.com/depcheckup/depcheckup"
-Issues = "https://github.com/depcheckup/depcheckup/issues"
-
 [tool.setuptools.dynamic]
 version = { attr = "depcheckup.__version__" }
 
@@ -46,6 +41,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not network'"
 markers = ["network: talks to the real npm and PyPI registries"]
 
 [tool.ruff]
