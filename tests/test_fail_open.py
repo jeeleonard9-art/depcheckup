@@ -22,7 +22,6 @@ from conftest import (
     npm_downloads,
     npm_packument,
     pypi_json,
-    pypi_stats,
 )
 from depcheckup.checks import Thresholds, evaluate, exit_code
 from depcheckup.checkup import run_checkup
@@ -123,7 +122,9 @@ def write_package_json(tmp_path, dependencies):
 def test_offline_run_reports_everything_unknown_and_exits_0(tmp_path):
     write_package_json(tmp_path, {"left-pad": "^1.0.0", "ghostpkg": "^1.0.0"})
 
-    checkup = run_checkup(tmp_path, registries={}, thresholds=THRESHOLDS, now=NOW)
+    checkup = run_checkup(
+        tmp_path, registries={}, thresholds=THRESHOLDS, now=NOW, include_installed=False
+    )
 
     assert checkup.exit_code == 0
     assert [f.level for f in checkup.findings] == [LEVEL_UNKNOWN, LEVEL_UNKNOWN]
@@ -136,7 +137,9 @@ def test_unresolved_dependencies_are_skipped_and_exit_0(tmp_path):
         {"local": "file:../local", "gitdep": "git+https://github.com/o/r.git"},
     )
 
-    checkup = run_checkup(tmp_path, registries={}, thresholds=THRESHOLDS, now=NOW)
+    checkup = run_checkup(
+        tmp_path, registries={}, thresholds=THRESHOLDS, now=NOW, include_installed=False
+    )
 
     assert checkup.exit_code == 0
     assert {f.level for f in checkup.findings} == {LEVEL_SKIPPED}
@@ -153,7 +156,9 @@ def test_mixed_run_keeps_unknown_separate_from_danger(tmp_path):
     )
     registries = {"npm": NpmRegistry(transport=transport)}
 
-    checkup = run_checkup(tmp_path, registries=registries, thresholds=THRESHOLDS, now=NOW)
+    checkup = run_checkup(
+        tmp_path, registries=registries, thresholds=THRESHOLDS, now=NOW, include_installed=False
+    )
 
     levels = {f.requirement.name: f.level for f in checkup.findings}
     assert levels["ghostpkg"] == LEVEL_DANGER
@@ -167,7 +172,9 @@ def test_private_registry_404_still_explains_the_source(tmp_path):
     transport = FakeTransport({f"{base}/internal-pkg": Response(404, "")})
     registries = {"npm": NpmRegistry(transport=transport, base_url=base)}
 
-    checkup = run_checkup(tmp_path, registries=registries, thresholds=THRESHOLDS, now=NOW)
+    checkup = run_checkup(
+        tmp_path, registries=registries, thresholds=THRESHOLDS, now=NOW, include_installed=False
+    )
 
     finding = checkup.findings[0]
     assert finding.level == LEVEL_DANGER
@@ -178,7 +185,9 @@ def test_private_registry_404_still_explains_the_source(tmp_path):
 def test_unreadable_dependency_file_becomes_a_note_not_a_crash(tmp_path):
     (tmp_path / "package.json").write_text("{broken json")
 
-    checkup = run_checkup(tmp_path, registries={}, thresholds=THRESHOLDS, now=NOW)
+    checkup = run_checkup(
+        tmp_path, registries={}, thresholds=THRESHOLDS, now=NOW, include_installed=False
+    )
 
     assert checkup.exit_code == 0
     assert any("package.json" in note for note in checkup.notes)
@@ -192,3 +201,67 @@ def test_project_without_dependency_files_is_reported_not_crashed(tmp_path):
     assert checkup.exit_code == 0
     assert checkup.findings == []
     assert any("no dependency files" in note.lower() for note in checkup.notes)
+
+
+def test_concurrent_lookups_produce_the_same_result(tmp_path):
+    write_package_json(
+        tmp_path,
+        {"left-pad": "^1.0.0", "ghostpkg": "^1.0.0", "freshpkg": "^1.0.0"},
+    )
+    routes = {
+        f"{NPM_BASE}/left-pad": npm_packument("left-pad"),
+        f"{NPM_DL}/left-pad": npm_downloads(5000),
+        f"{NPM_BASE}/ghostpkg": Response(404, ""),
+        f"{NPM_BASE}/freshpkg": npm_packument("freshpkg", created="2026-12-20T00:00:00.000Z"),
+        f"{NPM_DL}/freshpkg": npm_downloads(5000),
+    }
+
+    def build():
+        return {
+            "npm": NpmRegistry(transport=FakeTransport(dict(routes))),
+        }
+
+    serial = run_checkup(
+        tmp_path,
+        registries=build(),
+        thresholds=THRESHOLDS,
+        now=NOW,
+        include_installed=False,
+        jobs=1,
+    )
+    parallel = run_checkup(
+        tmp_path,
+        registries=build(),
+        thresholds=THRESHOLDS,
+        now=NOW,
+        include_installed=False,
+        jobs=4,
+    )
+
+    def shape(checkup):
+        return [(f.requirement.name, f.level, f.code) for f in checkup.findings]
+
+    assert shape(serial) == shape(parallel)
+    assert parallel.exit_code == 1
+
+
+def test_unexpected_registry_client_error_is_unknown_not_a_crash(tmp_path):
+    write_package_json(tmp_path, {"left-pad": "^1.0.0"})
+
+    class BrokenRegistry:
+        base_url = "https://registry.npmjs.org"
+
+        def facts(self, name):
+            raise RuntimeError("client exploded")
+
+    checkup = run_checkup(
+        tmp_path,
+        registries={"npm": BrokenRegistry()},
+        thresholds=THRESHOLDS,
+        now=NOW,
+        include_installed=False,
+    )
+
+    assert checkup.exit_code == 0
+    assert [f.level for f in checkup.findings] == [LEVEL_UNKNOWN]
+    assert any("client exploded" in note for note in checkup.notes)

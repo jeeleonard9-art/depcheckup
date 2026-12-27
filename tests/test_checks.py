@@ -213,7 +213,9 @@ def test_unresolved_requirement_is_skipped_without_registry_lookup():
 
 def test_exit_code_is_1_only_when_a_danger_exists():
     danger = evaluate(req("ghost"), facts(exists=False), THRESHOLDS, NOW)
-    suspicious = evaluate(req("fresh"), facts(first_release=NOW - timedelta(days=1)), THRESHOLDS, NOW)
+    suspicious = evaluate(
+        req("fresh"), facts(first_release=NOW - timedelta(days=1)), THRESHOLDS, NOW
+    )
     unknown = evaluate(req("offline"), None, THRESHOLDS, NOW)
     ok = evaluate(req("solid"), facts(), THRESHOLDS, NOW)
 

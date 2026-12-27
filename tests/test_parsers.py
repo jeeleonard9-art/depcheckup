@@ -8,6 +8,7 @@ import pytest
 
 from depcheckup.parsers import (
     SourceError,
+    direct_url_reason,
     installed_python_packages,
     is_valid_npm_name,
     normalize_pypi_name,
@@ -287,8 +288,26 @@ def test_installed_python_packages_reports_this_interpreter():
 
     assert parsed.requirements, "the running interpreter always has packages"
     assert all(r.ecosystem == "pypi" for r in parsed.requirements)
-    assert all(r.resolved for r in parsed.requirements)
     assert "installed" in parsed.label
+    # Anything not resolved must explain itself, so it is skipped rather than
+    # reported as a package PyPI does not have.
+    assert all(r.skip_reason for r in parsed.requirements if not r.resolved)
+    assert any(r.resolved for r in parsed.requirements)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("", ""),
+        ("not json", ""),
+        (json.dumps({"url": "https://example.com/pkg.whl"}), "direct URL"),
+        (json.dumps({"dir_info": {"editable": True}}), "local directory"),
+        (json.dumps({"vcs_info": {"vcs": "git"}}), "version control"),
+        (json.dumps({"archive_info": {}}), ""),
+    ],
+)
+def test_direct_url_reason_detects_non_pypi_installs(raw, expected):
+    assert expected in direct_url_reason(raw)
 
 
 # --- name handling -----------------------------------------------------------

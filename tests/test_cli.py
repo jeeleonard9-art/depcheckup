@@ -10,8 +10,7 @@ import io
 import json
 from datetime import datetime, timezone
 
-import pytest
-
+import depcheckup.cli as cli
 from conftest import (
     NPM_BASE,
     NPM_DL,
@@ -24,7 +23,6 @@ from conftest import (
     pypi_json,
     pypi_stats,
 )
-import depcheckup.cli as cli
 from depcheckup.registries import NpmRegistry, PyPIRegistry
 
 NOW = datetime(2026, 12, 27, 12, 0, 0, tzinfo=timezone.utc)
@@ -74,7 +72,7 @@ def test_exit_1_when_a_package_does_not_exist(tmp_path):
     npm_project(tmp_path, {"ghostpkg": "^1.0.0"})
     registries = registries_for({f"{NPM_BASE}/ghostpkg": Response(404, "")})
 
-    code, out, _ = run([str(tmp_path)], registries=registries)
+    code, out, _ = run(["--no-installed", str(tmp_path)], registries=registries)
 
     assert code == 1
     assert "ghostpkg" in out
@@ -90,7 +88,7 @@ def test_exit_0_when_everything_is_healthy(tmp_path):
         }
     )
 
-    code, out, _ = run([str(tmp_path)], registries=registries)
+    code, out, _ = run(["--no-installed", str(tmp_path)], registries=registries)
 
     assert code == 0
     assert "LOOKS FINE" in out
@@ -106,7 +104,7 @@ def test_suspicious_and_unknown_do_not_change_the_exit_code(tmp_path):
         }
     )
 
-    code, out, _ = run([str(tmp_path)], registries=registries)
+    code, out, _ = run(["--no-installed", str(tmp_path)], registries=registries)
 
     assert code == 0
     assert "SUSPICIOUS" in out
@@ -148,7 +146,7 @@ def test_json_flag_emits_valid_json(tmp_path):
     npm_project(tmp_path, {"ghostpkg": "^1.0.0"})
     registries = registries_for({f"{NPM_BASE}/ghostpkg": Response(404, "")})
 
-    code, out, _ = run(["--json", str(tmp_path)], registries=registries)
+    code, out, _ = run(["--json", "--no-installed", str(tmp_path)], registries=registries)
 
     payload = json.loads(out)
     assert code == 1
@@ -163,7 +161,11 @@ def test_offline_flag_checks_nothing_and_exits_0(tmp_path):
 
     payload = json.loads(out)
     assert code == 0
-    assert all(r["level"] == "unknown" for r in payload["results"])
+    assert payload["results"], "the manifest and the environment are still listed"
+    # Nothing is queried, so nothing may be dangerous. Packages that never came
+    # from a registry in the first place are skipped, everything else is unknown.
+    assert {r["level"] for r in payload["results"]} <= {"unknown", "skipped"}
+    assert any(r["level"] == "unknown" for r in payload["results"])
 
 
 def test_threshold_flags_reach_the_report(tmp_path):
@@ -176,7 +178,15 @@ def test_threshold_flags_reach_the_report(tmp_path):
     )
 
     code, out, _ = run(
-        ["--json", "--min-age-days", "99999", "--min-weekly-downloads", "99999999", str(tmp_path)],
+        [
+            "--json",
+            "--no-installed",
+            "--min-age-days",
+            "99999",
+            "--min-weekly-downloads",
+            "99999999",
+            str(tmp_path),
+        ],
         registries=registries,
     )
 
@@ -222,6 +232,36 @@ def test_mixed_ecosystems_are_reported_together(tmp_path):
     ecosystems = {r["ecosystem"] for r in payload["results"]}
     assert code == 0
     assert ecosystems == {"npm", "pypi"}
+
+
+def test_installed_environment_is_scanned_by_default(tmp_path):
+    npm_project(tmp_path, {"left-pad": "^1.0.0"})
+    registries = {
+        "npm": NpmRegistry(
+            transport=FakeTransport(
+                {
+                    f"{NPM_BASE}/left-pad": npm_packument("left-pad"),
+                    f"{NPM_DL}/left-pad": npm_downloads(5000),
+                }
+            )
+        ),
+        # Every PyPI lookup 404s, so any installed package shows up as danger.
+        "pypi": PyPIRegistry(transport=FakeTransport({}, default=Response(404, ""))),
+    }
+
+    code, out, _ = run(["--json", str(tmp_path)], registries=registries)
+
+    payload = json.loads(out)
+    sources = {r["source"] for r in payload["results"]}
+    assert code == 1
+    assert any(source.startswith("installed packages") for source in sources)
+
+
+def test_exit_2_for_jobs_below_one(tmp_path):
+    code, _, err = run(["--jobs", "0", str(tmp_path)], registries={})
+
+    assert code == 2
+    assert "--jobs" in err
 
 
 def test_version_flag_prints_version_and_exits_0():

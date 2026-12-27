@@ -5,10 +5,9 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 
-from depcheckup.checks import Thresholds
+from depcheckup.checks import Thresholds, evaluate
 from depcheckup.checkup import Checkup
 from depcheckup.models import PackageFacts, Requirement
-from depcheckup.checks import evaluate
 from depcheckup.report import render_json, render_text
 
 NOW = datetime(2026, 12, 27, 12, 0, 0, tzinfo=timezone.utc)
