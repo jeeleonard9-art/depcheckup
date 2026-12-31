@@ -1,35 +1,109 @@
 name: Publish to PyPI
 
-# Runs only when a GitHub Release is published. Nothing is uploaded from a
-# branch push or a pull request.
+# Runs when a GitHub Release is published or when a maintainer starts it
+# manually. Nothing is uploaded from a branch push or a pull request.
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional git tag to build and publish (defaults to current ref)"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
+
+concurrency:
+  group: publish-to-pypi
+  cancel-in-progress: false
 
 jobs:
   build:
     name: build distributions
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || (github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name)) || github.ref }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install --upgrade pip build
+      - name: Verify tag matches package version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import runpy
+          import sys
+
+          version = runpy.run_path("src/depcheckup/__init__.py")["__version__"]
+          tag = os.environ.get("INPUT_TAG", "")
+          event = os.environ.get("EVENT_NAME", "")
+
+          if event == "release":
+              tag = os.environ.get("RELEASE_TAG", "")
+              if not tag:
+                  sys.exit("Release event has no tag; refusing to publish.")
+          elif not tag and os.environ.get("GITHUB_REF_TYPE") == "tag":
+              tag = os.environ.get("GITHUB_REF_NAME", "")
+              if not tag:
+                  sys.exit("Tag ref has no name; refusing to publish.")
+
+          if tag:
+              if tag not in (version, "v" + version):
+                  sys.exit(
+                      f"Tag {tag!r} does not match depcheckup version {version!r}; "
+                      f"expected {('v' + version)!r} or {version!r}."
+                  )
+              print(f"Tag {tag} matches depcheckup {version}.")
+          else:
+              print(
+                  f"No tag selected; building current ref "
+                  f"{os.environ.get('GITHUB_REF', '')} with depcheckup {version}."
+              )
+          PY
+      - run: python -m pip install --upgrade pip build twine
       - run: python -m build
+      - name: Verify distribution versions
+        run: |
+          python - <<'PY'
+          import runpy
+          import sys
+          from pathlib import Path
+
+          version = runpy.run_path("src/depcheckup/__init__.py")["__version__"]
+          expected = {f"depcheckup-{version}-py3-none-any.whl", f"depcheckup-{version}.tar.gz"}
+          actual = {path.name for path in Path("dist").iterdir()}
+          if actual != expected:
+              sys.exit(f"Unexpected distributions: {sorted(actual)}; expected {sorted(expected)}.")
+          print(f"Distributions match depcheckup {version}.")
+          PY
+      - name: Check distributions
+        run: python -m twine check --strict dist/*
       - uses: actions/upload-artifact@v4
         with:
           name: dist
           path: dist/
+          if-no-files-found: error
 
   publish:
     name: publish to PyPI
     needs: build
     runs-on: ubuntu-latest
-    environment: pypi
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/p/depcheckup
     permissions:
       id-token: write  # trusted publishing, no API token stored in the repo
     steps:

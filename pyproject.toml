@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,14 +8,14 @@ dynamic = ["version"]
 description = "A read-only checkup for the packages your coding agent installs: hallucinated names, suspiciously new releases, almost-no downloads."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "depcheckup contributors" }]
 keywords = ["ai", "agent", "dependencies", "supply-chain", "slopsquatting", "npm", "pypi"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
@@ -26,6 +26,12 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/jeeleonard9-art/depcheckup"
+Repository = "https://github.com/jeeleonard9-art/depcheckup"
+Issues = "https://github.com/jeeleonard9-art/depcheckup/issues"
+Changelog = "https://github.com/jeeleonard9-art/depcheckup/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=7", "ruff>=0.6"]

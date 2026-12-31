@@ -1,5 +1,10 @@
 # depcheckup
 
+[![PyPI version](https://img.shields.io/pypi/v/depcheckup)](https://pypi.org/project/depcheckup/)
+[![CI](https://github.com/jeeleonard9-art/depcheckup/actions/workflows/ci.yml/badge.svg)](https://github.com/jeeleonard9-art/depcheckup/actions/workflows/ci.yml)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-blue)](https://github.com/jeeleonard9-art/depcheckup/blob/main/pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/jeeleonard9-art/depcheckup/blob/main/LICENSE)
+
 **A read-only checkup for the packages your coding agent installs.** It tells you, in plain
 language, which dependencies the registry has never heard of, which were published days ago,
 and which almost nobody downloads.
@@ -12,19 +17,36 @@ explains what it found.
 
 - Zero runtime dependencies (Python standard library only)
 - npm and PyPI
-- Reads `package.json`, `node_modules`, `requirements.txt`, `pyproject.toml` (Python 3.11+,
+- Reads `package.json`, `node_modules`, `requirements*.txt`, `pyproject.toml` (Python 3.11+,
   where `tomllib` is in the standard library), and the installed Python environment
 - Fails open: anything it cannot verify is reported as *could not check*, never as dangerous
-- Sends nothing but package names to the registries — no code, no paths, no telemetry
+- Sends only package names in registry and download-count lookups — no code, no paths, no telemetry
 
 ## Install
 
+Requires Python 3.9 or newer.
+
 ```bash
-pipx run depcheckup          # or: uvx depcheckup
+pip install depcheckup
+depcheckup --no-installed
 ```
 
-> Status: v0.1.0 is not on PyPI yet. Until it is published, install from a clone:
-> `pip install .`
+Run without installing into your project environment:
+
+```bash
+uvx depcheckup --no-installed    # or: pipx run depcheckup --no-installed
+```
+
+Without `--no-installed`, depcheckup also checks the packages installed in the Python
+environment that runs it. When you use `uvx` or `pipx run`, that is the isolated tool
+environment, so the commands above skip it. To check your own environment, install depcheckup
+into it with pip.
+
+To install from source:
+
+```bash
+pip install git+https://github.com/jeeleonard9-art/depcheckup.git
+```
 
 ## What it looks like
 
@@ -86,8 +108,9 @@ Only an explicit `404` from the registry is *danger*. Both thresholds are config
 - It does not install, block, rewrite or delete anything. It is a report, not a gate.
 - It does not scan package contents, look for CVEs, or judge whether code is malicious.
 - It does not replace a lockfile audit or a real vulnerability scanner.
-- It does not upload your project. The only thing that leaves your machine is the package name
-  in a request to the registry you already use.
+- It does not upload your project. It sends only package names: to the configured registry for
+  package metadata, and to `api.npmjs.org` or `pypistats.org` for weekly download counts.
+  Download-count lookups use those public services even when you configure a private registry.
 
 ## Exit codes
 
@@ -105,13 +128,28 @@ depcheckup [PATH] [--json] [--offline] [--no-installed]
            [--jobs N] [--timeout SECONDS] [--version]
 ```
 
+`PATH` is the project directory to check (default: the current directory).
+
 | Option | Effect |
 | --- | --- |
-| `--json` | Machine-readable output for agents and CI |
-| `--offline` | Query no registry; everything is reported as *could not check* |
-| `--no-installed` | Skip the installed Python environment |
+| `--json` | Print JSON instead of text, for agents and CI |
+| `--offline` | Query no registry; packages that would be looked up are reported as *could not check*, and skipped packages remain skipped |
+| `--no-installed` | Skip the installed Python environment (does not skip `node_modules`) |
+| `--min-age-days N` | Flag packages first published fewer than N days ago (default 30) |
+| `--min-weekly-downloads N` | Flag packages with fewer than N downloads last week (default 100) |
 | `--jobs N` | Look up N packages at the same time (default 8) |
-| `--timeout` | Per-request timeout in seconds (default 10) |
+| `--timeout SECONDS` | Per-request timeout in seconds (default 10) |
+| `--version` | Print the version and exit |
+| `-h`, `--help` | Show help and exit |
+
+Both thresholds must be zero or greater, `--jobs` must be at least 1, and `--timeout` must be
+greater than zero.
+
+```bash
+depcheckup ./my-project --json
+depcheckup --offline --no-installed
+depcheckup --min-age-days 14 --min-weekly-downloads 500
+```
 
 ## Failing open, on purpose
 
@@ -125,8 +163,9 @@ A checkup that cries wolf gets uninstalled. So:
   **skipped**, not reported as missing from PyPI.
 - On Python 3.9 and 3.10 there is no `tomllib`, so `pyproject.toml` is reported as **not
   checked** instead of being parsed. Every other source works on those versions.
-- If you use a private registry, depcheckup asks it (`npm_config_registry`, `PIP_INDEX_URL`,
-  `UV_INDEX_URL`), and every verdict names the source it used.
+- If you use a private registry, depcheckup asks it for package metadata
+  (`npm_config_registry` or `NPM_CONFIG_REGISTRY`; `PIP_INDEX_URL`, falling back to
+  `UV_INDEX_URL`), and package lookups name the source they used.
 
 ## Reproduce the example above
 
@@ -157,9 +196,15 @@ pytest            # 138 offline tests, no network access
 ruff check .
 ```
 
-Every registry call in the test suite goes through a fake transport, so the suite never touches
-the network and covers each fail-open branch.
+The default test run is offline: every registry call goes through a fake transport, and the
+fail-open branches are covered. Optional smoke tests against the real registries are deselected
+by default and can be run with `pytest -m network`.
+
+CI runs the offline suite on Linux and Windows with Python 3.9–3.13, and on macOS with Python
+3.10–3.13 (Python 3.9 on Linux uses `ubuntu-24.04`).
+
+See [CONTRIBUTING.md](https://github.com/jeeleonard9-art/depcheckup/blob/main/CONTRIBUTING.md) and [CHANGELOG.md](https://github.com/jeeleonard9-art/depcheckup/blob/main/CHANGELOG.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/jeeleonard9-art/depcheckup/blob/main/LICENSE).
